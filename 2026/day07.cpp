@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "z3++.h"
 
 
 struct Point {
@@ -43,7 +44,7 @@ struct Equation {
     }
 };
 
-using Instructions = std::unordered_map<std::string, std::string>;
+using Lines = std::vector<std::string>;
 
 
 Point parse_point(const std::string& s) {
@@ -54,7 +55,13 @@ Point parse_point(const std::string& s) {
 }
 
 // DFS approach suitable
-Point p1(const Instructions& instructions) {
+Point p1(const Lines& lines) {
+    std::unordered_map<std::string, std::string> instructions;
+    for (const auto& line : lines) {
+        // Grab the first word
+        instructions[line.substr(0, line.find(' '))] = line;
+    }
+
     std::unordered_map<std::string, Point> memo;
 
     auto locate = [&](this auto&& self, const std::string& name) -> Point {
@@ -86,12 +93,100 @@ Point p1(const Instructions& instructions) {
     return locate("SHOVEL");
 }
 
-// Propagation attempt (doens't work)
-Point p2(const Instructions& instructions) {
+// z3 linear programming approach
+Point p2(const Lines& lines) {
+    z3::context ctx;
+    z3::solver solver(ctx);
+    std::unordered_map<std::string, std::pair<z3::expr, z3::expr>> vars;
+
+    // Lazy creation of variable
+    auto var = [&](const std::string& name) -> std::pair<z3::expr, z3::expr>& {
+        auto it = vars.find(name);
+        if (it == vars.end()) {
+            auto point = std::pair{
+                ctx.real_const((name + "_x").c_str()),
+                ctx.real_const((name + "_y").c_str()),
+            };
+            it = vars.emplace(name, point).first;
+        }
+        return it->second;
+    };
+
+    auto parse = [&](const std::string& s) {
+        size_t comma = s.find(',');
+        return std::pair{
+            ctx.real_val(s.substr(0, comma).c_str()),
+            ctx.real_val(s.substr(comma + 1).c_str())
+        };
+    };
+    
+    for (const auto& line : lines) {
+        std::istringstream ss(line);
+        std::string name, skip, kind;
+        ss >> name >> skip >> kind;
+        auto [nx, ny] = var(name);
+
+        if (kind == "at") {
+            std::string coords;
+            ss >> coords;
+            auto [px, py] = parse(coords);
+            solver.add(nx == px);
+            solver.add(ny == py);
+        } else if (kind == "between") {
+            std::string a, b;
+            ss >> a >> skip >> b;
+            auto [ax, ay] = var(a);
+            auto [bx, by] = var(b);
+            solver.add(2 * nx == ax + bx);
+            solver.add(2 * ny == ay + by);
+        } else {
+            std::string base;
+            ss >> skip >> base;
+            auto [bx, by] = var(base);
+            auto [dx, dy] = parse(kind);
+            solver.add(nx == bx + dx);
+            solver.add(ny == by + dy);
+        }
+    }
+    solver.check();
+    z3::model m = solver.get_model();
+    auto [res_x, res_y] = var("X");
+    return {
+        m.eval(res_x, true).as_double(),
+        m.eval(res_y, true).as_double()
+    };
+}
+
+int main() {
+    std::ifstream file("input.txt");
+    if (!file.is_open()) {
+        std::cerr << "failed to open file\n";
+        return 1;
+    }
+
+    Lines lines;
+    std::string line;
+    while (std::getline(file, line)) {
+        lines.push_back(line);
+    }
+
+    Point p;
+    p = p1(lines);
+    std::cout << p.x << "," << p.y << "\n";
+
+    p = p2(lines);
+    std::cout << p.x << "," << p.y << "\n";
+    return 0;
+}
+
+// Propagation attempt, but doesn't work for case like:
+// 1. A - B = 10
+// 2. A + B = 2
+Point p2_propagation(const Lines& lines) {
     // Contains unsolved eqns
     std::vector<Equation> equations;
 
-    for (const auto& [_, line] : instructions) {
+    for (const auto& line : lines) {
         std::istringstream ss(line);
         std::string name, skip, kind;
         ss >> name >> skip >> kind;
@@ -166,28 +261,4 @@ Point p2(const Instructions& instructions) {
     }
 
     return memo["X"];
-}
-
-int main() {
-    std::ifstream file("input.txt");
-    if (!file.is_open()) {
-        std::cerr << "failed to open file\n";
-        return 1;
-    }
-
-    Instructions instructions;
-    std::string line;
-    while (std::getline(file, line)) {
-        // Grab the first word
-        std::string key = line.substr(0, line.find(' '));
-        instructions[key] = line;
-    }
-
-    Point p;
-    p = p1(instructions);
-    std::cout << p.x << "," << p.y << "\n";
-
-    p = p2(instructions);
-    std::cout << p.x << "," << p.y << "\n";
-    return 0;
 }
