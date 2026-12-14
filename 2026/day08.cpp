@@ -1,4 +1,6 @@
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -15,9 +17,35 @@ std::string p1(const std::string& seed, int start, int length) {
 }
 
 
-std::string p2(const std::string& seed, uint64_t start, int length) {
-    start += 100'000'000'000'000;
-    return "";
+std::string p2(const std::string& seed, uint64_t start, uint64_t length) {
+    uint64_t k = seed.size();
+
+    // Quadratic formula to derive level of triangular number
+    auto level_of = [](uint64_t x) -> uint64_t {
+        return (-1 + std::sqrt(1 + (8 * x))) / 2;
+    };
+
+    // Area of triangle above level for triangular numbers
+    auto area_above_level = [](uint64_t level) -> uint64_t {
+        return (level * (level + 1)) / 2;
+    };
+
+    // Recursive function to find char at index
+    auto char_at = [&](this auto&& self, uint64_t i) -> char {
+        if (i < k) {
+            return seed[i];
+        }
+        uint64_t x = i - k; // triangular number
+        uint64_t level = level_of(x);
+        uint64_t offset = x - area_above_level(level);
+        return self(level + level - offset);
+    };
+
+    std::string res = "";
+    for (int i = 0; i < length; i++) {
+        res += char_at(start - 1 + i);
+    }
+    return res;
 }
 
 
@@ -34,9 +62,7 @@ int main() {
     file >> tmp >> tmp >> start;
     file >> tmp >> tmp >> length;
 
-    std::cout << p1(seed, start, length);
+    std::cout << p1(seed, start, length) << "\n";
+    std::cout << p2(seed, start + 100'000'000'000'000, length) << "\n";
     return 0;
 }
-// abcde
-// abcdea
-// abcdeacb
