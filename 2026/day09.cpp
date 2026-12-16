@@ -1,9 +1,12 @@
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <string>
 #include <vector>
+
 
 using Grid = std::vector<std::string>;
 
@@ -16,11 +19,13 @@ constexpr int W = 1 << 3;
 const std::vector<int> DX = {0, 1, 0, -1};
 const std::vector<int> DY = {1, 0, -1, 0};
 
+
 struct Trace {
     char symbol;
     int dirs;
     int time;
 };
+
 
 constexpr std::array<Trace, 6> TRACES = {{
     {'|', N | S, 2},
@@ -32,12 +37,13 @@ constexpr std::array<Trace, 6> TRACES = {{
 }};
 
 
-char trace_for(int dirs) {
+char trace_for(int adj) {
     for (const auto& t : TRACES) {
-        if (t.dirs == dirs) return t.symbol;
+        if (t.dirs == adj) return t.symbol;
     }
     return '.';
 }
+
 
 int trace_time(char c) {
     for (const auto& t : TRACES) {
@@ -45,6 +51,7 @@ int trace_time(char c) {
     }
     return 0;
 }
+
 
 uint64_t print_time(const Grid& grid) {
     uint64_t res = 0;
@@ -67,60 +74,123 @@ void print_grid(const Grid& grid) {
 }
 
 
-uint64_t p1(Grid grid) {
+std::pair<uint, uint> get_adj(const Grid& grid, int i, int j) {
     int rows = grid.size();
     int cols = grid[0].size();
 
-    auto in_bounds = [&](int i, int j) -> bool {
-        return 0 <= i && i < rows && 0 <= j && j < cols;
-    };
+    int adj_traces = 0;
+    int adj_dots = 0;
+    for (int k = 0; k < 4; k++) {
+        int nI = i + DY[k];
+        int nJ = j + DX[k];
+        if (nI < 0 || nI >= rows || nJ < 0 || nJ >= cols) {
+            continue;
+        }
+        char c = grid[nI][nJ];
+        if ((k == 0 && (c == '|' || c == 'L' || c == 'J')) || // South
+            (k == 1 && (c == '-' || c == '7' || c == 'J')) || // East
+            (k == 2 && (c == '|' || c == 'F' || c == '7')) || // North
+            (k == 3 && (c == '-' || c == 'F' || c == 'L')) // West
+        ) {
+            adj_traces |= 1 << k;
+        } else if (c == '.') {
+            adj_dots |= 1 << k;
+        }
+    }
+    return {adj_traces, adj_dots};
+}
 
-    // For each square calculate if we can fill it in by determining degree
+
+Grid repair(Grid grid) {
+    int rows = grid.size();
+    int cols = grid[0].size();
+
     while (true) {
-        int modified_count = 0;
+        int modified = 0;
         for (int i = 0; i < rows; i++) {
             for (int j = 0; j < cols; j++) {
                 // Only consider damaged traces
                 if (grid[i][j] != '.') {
                     continue;
                 }
-                // Consider how many vacant adjacents
-                int adj_traces = 0;
-                int adj_dots = 0;
-                int vacant_count = 0;
-                for (int k = 0; k < 4; k++) {
-                    int nI = i + DY[k];
-                    int nJ = j + DX[k];
-                    if (!in_bounds(nI, nJ)) {
-                        continue;
-                    }
-                    char c = grid[nI][nJ];
-                    if (c == '.') {
-                        adj_dots |= 1 << k;
-                    } else if ((k == 0 && (c == '|' || c == 'L' || c == 'J')) || // South
-                        (k == 1 && (c == '-' || c == '7' || c == 'J')) || // East
-                        (k == 2 && (c == '|' || c == 'F' || c == '7')) || // North
-                        (k == 3 && (c == '-' || c == 'F' || c == 'L')) // West
-                    ) {
-                        adj_traces |= 1 << k;
-                    }
-                }
-                // Determine if we've modified
+                auto [adj_traces, adj_dots] = get_adj(grid, i, j);
                 char c = trace_for(adj_traces);
                 if (c == '.') {
                     c = trace_for(adj_traces | adj_dots);
                 }
                 if (c != '.') {
                     grid[i][j] = c;
-                    modified_count++;
+                    modified++;
                 }
             }
         }
-        if (!modified_count) {
+        if (!modified) {
             break;
         }
     }
-    return print_time(grid);
+    return grid;
+}
+
+
+std::set<char> get_possible_traces(uint adj_traces, uint adj_dots) {
+    std::set<char> traces;
+    if (std::popcount(adj_traces) == 2) {
+        traces.insert(trace_for(adj_traces));
+    }
+    if (std::popcount(adj_traces) == 1) {
+        for (int shift = 0; shift < 4; shift++) {
+            uint bitmask = adj_traces | (adj_dots & (1 << shift));
+            if (std::popcount(bitmask) == 2) {
+                traces.insert(trace_for(bitmask));
+            }
+        }
+    }
+    if (adj_traces == 0) {
+        for (uint m = 0; m < 0b1111; m++) {
+            uint mask = adj_dots | m;
+            if (std::popcount(mask) == 2) {
+                traces.insert(trace_for(mask));
+            }
+        }
+    }
+    return traces;
+}
+
+
+Grid hamiltonian_cycle(Grid& grid) {
+    int rows = grid.size();
+    int cols = grid[0].size();
+
+    // Run an extension on the 
+    auto extend = [&](this auto&& self) -> bool {
+        bool complete_cycle = true;
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                if (grid[i][j] != '.') {
+                    continue;
+                }
+                complete_cycle = false;
+                // Infer the posibilities of what could fit in the location
+                auto [adj_traces, adj_dots] = get_adj(grid, i, j);
+                // Impossible to connect to > 2 traces
+                for (char c : get_possible_traces(adj_traces, adj_dots)) {
+                    grid[i][j] = c;
+                    if (self()) {
+                        return true;
+                    }
+                    // print_grid(grid);
+                    // std::cout << "\n";
+                    grid[i][j] = '.';
+                }
+                // Nothing worked
+                return false;
+            }
+        }
+        return complete_cycle;
+    };
+
+    extend();
+    return grid;
 }
 
 
@@ -137,5 +207,11 @@ int main() {
         grid.push_back(line);
     }
 
-    std::cout << p1(grid) << "\n";
+    Grid repaired = repair(grid);
+    print_grid(repaired);
+    std::cout << print_time(repaired) << "\n";
+    Grid complete = hamiltonian_cycle(grid);
+    print_grid(complete);
+    std::cout << print_time(complete) << "\n";
+    return 0;
 }
