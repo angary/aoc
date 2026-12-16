@@ -12,17 +12,17 @@ using Grid = std::vector<std::string>;
 
 
 // South, East, North, West
-constexpr int S = 1 << 0;
-constexpr int E = 1 << 1;
-constexpr int N = 1 << 2;
-constexpr int W = 1 << 3;
+constexpr uint S = 1 << 0;
+constexpr uint E = 1 << 1;
+constexpr uint N = 1 << 2;
+constexpr uint W = 1 << 3;
 const std::vector<int> DX = {0, 1, 0, -1};
 const std::vector<int> DY = {1, 0, -1, 0};
 
 
 struct Trace {
     char symbol;
-    int dirs;
+    uint dirs;
     int time;
 };
 
@@ -52,6 +52,12 @@ int trace_time(char c) {
     return 0;
 }
 
+uint dirs_of(char c) {
+    for (const auto& t : TRACES) {
+        if (t.symbol == c) return t.dirs;
+    }
+    return 0;
+}
 
 uint64_t print_time(const Grid& grid) {
     uint64_t res = 0;
@@ -157,6 +163,49 @@ std::set<char> get_possible_traces(uint adj_traces, uint adj_dots) {
 }
 
 
+int get_obstacles_count(const Grid& grid) {
+    int obstacles = 0;
+    for (int i = 0; i < grid.size(); i++) {
+        for (int j = 0; j < grid[i].size(); j++) {
+            if (grid[i][j] == '#') {
+                obstacles++;
+            }
+        }
+    }
+    return obstacles;
+}
+
+constexpr uint opposite(uint dir) {
+    return ((dir << 2) | (dir >> 2)) & 0xFu;
+}
+
+bool is_hamiltonian_cycle(const Grid& grid) {
+    int n = (grid.size() * grid[0].size()) - get_obstacles_count(grid);
+    // Assume we got to prev by going north
+    int prev_dir = N;
+    std::pair<int, int> curr{0, 0};
+
+    std::set<std::pair<int, int>> seen;
+
+    // Start at the first
+    while (!seen.contains(curr)) {
+        seen.insert(curr);
+        // Calculate next spt
+        uint dirs = dirs_of(grid[curr.first][curr.second]);
+        uint next_dir = dirs & ~prev_dir;
+        int i = std::countr_zero(next_dir);
+        
+        // Update to become next spot
+        curr = {curr.first + DY[i], curr.second + DX[i]};
+        prev_dir = opposite(next_dir);
+    }
+
+    print_grid(grid);
+    std::cout << seen.size() << " " << n << "\n";
+    return seen.size() == n;
+}
+
+
 Grid hamiltonian_cycle(Grid& grid) {
     int rows = grid.size();
     int cols = grid[0].size();
@@ -186,7 +235,7 @@ Grid hamiltonian_cycle(Grid& grid) {
                 return false;
             }
         }
-        return complete_cycle;
+        return complete_cycle && is_hamiltonian_cycle(grid);
     };
 
     extend();
