@@ -153,7 +153,7 @@ std::set<char> get_possible_traces(uint adj_traces, uint adj_dots) {
     }
     if (adj_traces == 0) {
         for (uint m = 0; m < 0b1111; m++) {
-            uint mask = adj_dots | m;
+            uint mask = adj_dots & m;
             if (std::popcount(mask) == 2) {
                 traces.insert(trace_for(mask));
             }
@@ -179,18 +179,18 @@ constexpr uint opposite(uint dir) {
     return ((dir << 2) | (dir >> 2)) & 0xFu;
 }
 
-bool is_hamiltonian_cycle(const Grid& grid) {
-    int n = (grid.size() * grid[0].size()) - get_obstacles_count(grid);
-    // Assume we got to prev by going north
-    int prev_dir = N;
-    std::pair<int, int> curr{0, 0};
+
+int cycle_size(const Grid& grid, int x, int y) {
+    // Opposite of lower index direction
+    uint start_dirs = dirs_of(grid[y][x]);
+    uint prev_dir = start_dirs & -start_dirs;
+    std::pair<int, int> curr = {y, x};
 
     std::set<std::pair<int, int>> seen;
 
-    // Start at the first
     while (!seen.contains(curr)) {
         seen.insert(curr);
-        // Calculate next spt
+        // Calculate next spot
         uint dirs = dirs_of(grid[curr.first][curr.second]);
         uint next_dir = dirs & ~prev_dir;
         int i = std::countr_zero(next_dir);
@@ -198,15 +198,18 @@ bool is_hamiltonian_cycle(const Grid& grid) {
         // Update to become next spot
         curr = {curr.first + DY[i], curr.second + DX[i]};
         prev_dir = opposite(next_dir);
-    }
 
-    print_grid(grid);
-    std::cout << seen.size() << " " << n << "\n";
-    return seen.size() == n;
+        // If next spot is empty we aren't a cycle
+        if (grid[curr.first][curr.second] == '.' ) {
+            return 0;
+        }
+    }
+    return seen.size();
 }
 
 
 Grid hamiltonian_cycle(Grid& grid) {
+    int n = (grid.size() * grid[0].size()) - get_obstacles_count(grid);
     int rows = grid.size();
     int cols = grid[0].size();
 
@@ -224,18 +227,18 @@ Grid hamiltonian_cycle(Grid& grid) {
                 // Impossible to connect to > 2 traces
                 for (char c : get_possible_traces(adj_traces, adj_dots)) {
                     grid[i][j] = c;
-                    if (self()) {
+                    // Do not recurse if we have a cycle of size m < n
+                    int m = cycle_size(grid, j, i);
+                    if (m == n || (m == 0 && self())) {
                         return true;
                     }
-                    // print_grid(grid);
-                    // std::cout << "\n";
                     grid[i][j] = '.';
                 }
                 // Nothing worked
                 return false;
             }
         }
-        return complete_cycle && is_hamiltonian_cycle(grid);
+        return false;
     };
 
     extend();
