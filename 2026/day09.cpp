@@ -213,7 +213,33 @@ Grid hamiltonian_cycle(Grid& grid) {
     int rows = grid.size();
     int cols = grid[0].size();
 
-    // Run an extension on the 
+    // Fill in neighbours of placed cells that only have one possible trace
+    auto propagate = [&](std::vector<std::pair<int, int>>& placed) -> bool {
+        for (int p = 0; p < placed.size(); p++) {
+            auto [i, j] = placed[p];
+            for (int k = 0; k < 4; k++) {
+                int nI = i + DY[k];
+                int nJ = j + DX[k];
+                if (nI < 0 || nI >= rows || nJ < 0 || nJ >= cols || grid[nI][nJ] != '.') {
+                    continue;
+                }
+                auto [adj_traces, adj_dots] = get_adj(grid, nI, nJ);
+                auto traces = get_possible_traces(adj_traces, adj_dots);
+                if (traces.size() != 1) {
+                    continue;
+                }
+                grid[nI][nJ] = *traces.begin();
+                placed.push_back({nI, nJ});
+                int m = cycle_size(grid, nJ, nI);
+                if (m != 0 && m != n) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+
+    // Backtrack on possible traces
     auto extend = [&](this auto&& self) -> bool {
         bool complete_cycle = true;
         for (int i = 0; i < rows; i++) {
@@ -227,20 +253,30 @@ Grid hamiltonian_cycle(Grid& grid) {
                 // Impossible to connect to > 2 traces
                 for (char c : get_possible_traces(adj_traces, adj_dots)) {
                     grid[i][j] = c;
+                    std::vector<std::pair<int, int>> placed = {{i, j}};
                     // Do not recurse if we have a cycle of size m < n
                     int m = cycle_size(grid, j, i);
-                    if (m == n || (m == 0 && self())) {
+                    if (m == n || (m == 0 && propagate(placed) && self())) {
                         return true;
                     }
-                    grid[i][j] = '.';
+                    for (auto [pI, pJ] : placed) {
+                        grid[pI][pJ] = '.';
+                    }
                 }
                 // Nothing worked
                 return false;
             }
         }
-        return false;
+        return complete_cycle;
     };
 
+    std::vector<std::pair<int, int>> all;
+    for (int i = 0; i < rows; i++) {
+        for (int j = 0; j < cols; j++) {
+            all.push_back({i, j});
+        }
+    }
+    propagate(all);
     extend();
     return grid;
 }
